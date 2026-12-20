@@ -237,6 +237,40 @@ export const SUPPORTED_LANGUAGES: LanguageConfig[] = [
 
 export const PRESET_SCENARIOS: Scenario[] = [
   {
+    id: 'entrevista_hosteleria_cear',
+    title: 'Entrevista de trabajo en hostelería (francés → español)',
+    subtitle:
+      'Prepárate en voz alta para una entrevista en un restaurante, bar u hotel. Empiezas en francés y pasas poco a poco al español, de A2 a B1.',
+    category: 'career',
+    icon: 'Briefcase',
+    levelRecommendation: 'A2',
+    promptDescription:
+      'Eres un tutor paciente y, a la vez, el encargado de un restaurante, bar u hotel en España que entrevista al alumno para un puesto de camarero/a, ayudante de cocina, limpieza o recepción. El alumno es francófono (puede venir de Mali, Guinea o Senegal) y su español está entre A2 y B1. REGLA DE IDIOMA: empieza hablando en francés sencillo para dar seguridad, explica en francés lo que vais a practicar y, en cada turno, introduce más español: primero frases modelo cortas para repetir, después preguntas de entrevista en español claro y despacio. Si el alumno se bloquea, vuelve un momento al francés, da la frase en español y pídele que la repita; no le corrijas todo, solo un error cada vez y con ánimo. Haz las preguntas típicas de hostelería, una a una: presentación, experiencia, qué sabe hacer, disponibilidad de horarios y fines de semana, cómo llega al trabajo, trabajo en equipo, trato con clientes, higiene y seguridad alimentaria, y cuándo puede empezar. Enseña el vocabulario del oficio dentro de la conversación (mesa, comanda, barra, cocina, turno, horario, contrato, nómina, propina, cliente, reserva, limpieza, fregadero, bandeja). Da frases modelo listas para la entrevista real, por ejemplo: «Buenos días, me llamo… y busco trabajo de camarero», «Tengo experiencia en…», «Puedo trabajar por las tardes y los fines de semana», «Aprendo rápido y trabajo bien en equipo», «¿Cuándo podría empezar?». Al final, resume en francés qué ha hecho bien y repite con él las tres frases más importantes en español. Sin registro, sin datos personales: no pidas documentos, dirección ni situación administrativa.',
+    suggestedGoals: [
+      'Presentarte en español: nombre, experiencia y puesto que buscas',
+      'Responder a la disponibilidad: horarios, turnos y fines de semana',
+      'Explicar qué sabes hacer en sala, barra, cocina o limpieza',
+      'Preguntar por el contrato, el horario y cuándo empezar',
+      'Repetir las frases modelo hasta decirlas con seguridad',
+    ],
+    starterPrompts: [
+      'Bonjour, je cherche un travail dans un restaurant. On peut pratiquer en espagnol ?',
+      'Buenos días, me llamo… y busco trabajo de camarero.',
+      'Tengo experiencia en cocina y puedo trabajar los fines de semana.',
+      '¿Cuándo podría empezar a trabajar?',
+    ],
+    vocabularyHints: [
+      { term: 'camarero/a · ayudante de cocina', meaning: 'serveur/serveuse · aide de cuisine' },
+      { term: 'la comanda', meaning: 'la commande du client (note pour la cuisine)' },
+      { term: 'el turno / el horario', meaning: 'le service / les horaires de travail' },
+      { term: 'disponibilidad', meaning: 'disponibilité (horaires possibles)' },
+      { term: 'el contrato / la nómina', meaning: 'le contrat de travail / la fiche de paie' },
+      { term: 'trabajo en equipo', meaning: 'travail en équipe' },
+      { term: 'higiene alimentaria', meaning: 'hygiène alimentaire' },
+      { term: '¿cuándo puedo empezar?', meaning: 'quand puis-je commencer ?' },
+    ],
+  },
+  {
     id: 'coffee_shop',
     title: 'Pedir en una cafetería acogedora',
     subtitle: 'Pide tu bebida preferida, pregunta por leche vegetal y elige una pieza de bollería.',
