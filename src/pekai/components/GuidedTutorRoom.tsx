@@ -5,7 +5,11 @@ import {
   GUIDED_INTRO_FR,
   GUIDED_CLOSING_FR,
   GUIDED_KEY_PHRASES,
+  GUIDED_LEVEL_QUESTIONS,
+  GUIDED_LEVEL_RESULT,
+  estimateGuidedLevel,
 } from '../data/guidedInterview';
+import type { GuidedLevel } from '../data/guidedInterview';
 import type { SavedVocabularyItem, Scenario } from '../types';
 
 // Modo sin clave (reto CEAR): tutor guiado que funciona solo en el navegador.
@@ -38,18 +42,27 @@ function getRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
     : null;
 }
 
-function speak(text: string, lang: 'fr-FR' | 'es-ES') {
+function speak(text: string, lang: 'fr-FR' | 'es-ES', rate = 0.92) {
+  speakSequence([{ text, lang }], rate);
+}
+
+/** Habla varias frases seguidas sin cortarse entre sí (francés y luego español). */
+function speakSequence(parts: { text: string; lang: 'fr-FR' | 'es-ES' }[], rate = 0.92) {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
   window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = lang;
-  utterance.rate = 0.92;
-  const voice = window.speechSynthesis
-    .getVoices()
-    .find((v) => v.lang.toLowerCase().startsWith(lang.slice(0, 2)));
-  if (voice) utterance.voice = voice;
-  window.speechSynthesis.speak(utterance);
+  for (const part of parts) {
+    const utterance = new SpeechSynthesisUtterance(part.text);
+    utterance.lang = part.lang;
+    utterance.rate = rate;
+    const voice = window.speechSynthesis
+      .getVoices()
+      .find((v) => v.lang.toLowerCase().startsWith(part.lang.slice(0, 2)));
+    if (voice) utterance.voice = voice;
+    window.speechSynthesis.speak(utterance);
+  }
 }
+
+type GuidedPhase = 'intro' | 'level' | 'levelResult' | 'interview' | 'finished';
 
 interface Props {
   scenario: Scenario;
@@ -58,15 +71,22 @@ interface Props {
 }
 
 export function GuidedTutorRoom({ scenario, onExit, onSaveVocabulary }: Props) {
-  const [started, setStarted] = useState(false);
+  const [phase, setPhase] = useState<GuidedPhase>('intro');
+  const [levelIndex, setLevelIndex] = useState(0);
+  const [levelAnswers, setLevelAnswers] = useState<string[]>([]);
+  const [level, setLevel] = useState<GuidedLevel | null>(null);
+  const [showFrHelp, setShowFrHelp] = useState(true);
+  const [showModels, setShowModels] = useState(true);
   const [stepIndex, setStepIndex] = useState(0);
   const [answer, setAnswer] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
-  const [finished, setFinished] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const recognitionSupported = getRecognitionCtor() !== null;
   const step = GUIDED_STEPS[stepIndex];
+  const levelQuestion = GUIDED_LEVEL_QUESTIONS[levelIndex];
+  // Ritmo según nivel estimado: A2 más despacio y con más francés; B1 más español.
+  const speechRate = level === 'B1' ? 0.98 : 0.85;
 
   const stopListening = useCallback(() => {
     recognitionRef.current?.stop();
@@ -102,9 +122,76 @@ export function GuidedTutorRoom({ scenario, onExit, onSaveVocabulary }: Props) {
     recognition.start();
   };
 
+  const speakLevelQuestion = (index: number) => {
+    const question = GUIDED_LEVEL_QUESTIONS[index];
+    speakSequence(
+      [
+        { text: question.tutorFr, lang: 'fr-FR' },
+        { text: question.questionEs, lang: 'es-ES' },
+      ],
+      0.9,
+    );
+  };
+
   const begin = () => {
-    setStarted(true);
-    speak(GUIDED_INTRO_FR, 'fr-FR');
+    setPhase('level');
+    setLevelIndex(0);
+    setLevelAnswers([]);
+    setLevel(null);
+    setAnswer('');
+    speakLevelQuestion(0);
+  };
+
+  const finishLevel = (answers: string[]) => {
+    const estimated = estimateGuidedLevel(answers);
+    setLevel(estimated.level);
+    setPhase('levelResult');
+    setAnswer('');
+    speak(GUIDED_LEVEL_RESULT[estimated.level].detailFr, 'fr-FR', 0.9);
+  };
+
+  const nextLevelQuestion = () => {
+    stopListening();
+    const answers = [...levelAnswers, answer];
+    setLevelAnswers(answers);
+    setAnswer('');
+    if (levelIndex + 1 >= GUIDED_LEVEL_QUESTIONS.length) {
+      finishLevel(answers);
+    } else {
+      setLevelIndex(levelIndex + 1);
+      speakLevelQuestion(levelIndex + 1);
+    }
+  };
+
+  const skipLevel = () => {
+    stopListening();
+    finishLevel([]);
+  };
+
+  const speakStep = (index: number, forLevel: GuidedLevel | null) => {
+    const current = GUIDED_STEPS[index];
+    const rate = forLevel === 'B1' ? 0.98 : 0.85;
+    if (forLevel === 'B1') {
+      speak(current.questionEs, 'es-ES', rate);
+    } else {
+      speakSequence(
+        [
+          { text: current.tutorFr, lang: 'fr-FR' },
+          { text: current.questionEs, lang: 'es-ES' },
+        ],
+        rate,
+      );
+    }
+  };
+
+  const startInterview = () => {
+    setShowFrHelp(level !== 'B1');
+    setShowModels(level !== 'B1');
+    setStepIndex(0);
+    setAnswer('');
+    setFeedback(null);
+    setPhase('interview');
+    speakStep(0, level);
   };
 
   const checkAnswer = () => {
@@ -112,12 +199,17 @@ export function GuidedTutorRoom({ scenario, onExit, onSaveVocabulary }: Props) {
     const hit = step.keywords.some((keyword) => normalized.includes(keyword));
     setFeedback(
       hit
-        ? '¡Muy bien! Très bien, c\'est une bonne réponse. Sigue así.'
-        : 'Bien intentado. Écoute la phrase modèle, répète-la à voix haute et réessaie.',
+        ? level === 'B1'
+          ? '¡Muy bien! Esa respuesta suena natural. Sigue así.'
+          : '¡Muy bien! Très bien, c\'est une bonne réponse. Sigue así.'
+        : level === 'B1'
+          ? 'Bien intentado. Escucha la frase modelo y repítela a tu manera.'
+          : 'Bien intentado. Écoute la phrase modèle, répète-la à voix haute et réessaie.',
     );
     speak(
       hit ? '¡Muy bien! Sigue así.' : 'Bien intentado. Repite la frase modelo.',
       'es-ES',
+      speechRate,
     );
   };
 
@@ -126,21 +218,55 @@ export function GuidedTutorRoom({ scenario, onExit, onSaveVocabulary }: Props) {
     setAnswer('');
     setFeedback(null);
     if (stepIndex + 1 >= GUIDED_STEPS.length) {
-      setFinished(true);
-      speak(GUIDED_CLOSING_FR, 'fr-FR');
+      setPhase('finished');
+      speak(GUIDED_CLOSING_FR, 'fr-FR', speechRate);
     } else {
       setStepIndex(stepIndex + 1);
+      speakStep(stepIndex + 1, level);
     }
   };
 
-  const restart = () => {
-    setStepIndex(0);
-    setAnswer('');
-    setFeedback(null);
-    setFinished(false);
-    setStarted(true);
-    speak(GUIDED_INTRO_FR, 'fr-FR');
+  const restartInterview = () => {
+    startInterview();
   };
+
+  const restartAll = () => {
+    setStepIndex(0);
+    setFeedback(null);
+    begin();
+  };
+
+  const answerBox = (placeholder: string) => (
+    <div className="space-y-2">
+      <label htmlFor="guided-answer" className="text-xs font-semibold uppercase tracking-wide text-stone-400">
+        Tu respuesta en español
+      </label>
+      <div className="flex gap-2">
+        <textarea
+          id="guided-answer"
+          value={answer}
+          onChange={(event) => setAnswer(event.target.value)}
+          rows={2}
+          placeholder={placeholder}
+          className="flex-1 rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 text-stone-100 placeholder:text-stone-500"
+        />
+        {recognitionSupported && (
+          <button
+            onClick={listening ? stopListening : startListening}
+            aria-label={listening ? 'Dejar de escuchar' : 'Responder hablando'}
+            className={`flex w-14 shrink-0 items-center justify-center rounded-xl border cursor-pointer ${
+              listening
+                ? 'border-red-500 bg-red-500/20 text-red-300 animate-pulse'
+                : 'border-stone-800 bg-stone-900 text-amber-300 hover:border-amber-500/50'
+            }`}
+          >
+            {listening ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+          </button>
+        )}
+      </div>
+      {listening && <p className="text-xs text-red-300">Escuchando… habla en español.</p>}
+    </div>
+  );
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-6 space-y-5">
@@ -149,6 +275,11 @@ export function GuidedTutorRoom({ scenario, onExit, onSaveVocabulary }: Props) {
           <h2 className="text-xl font-bold text-white">{scenario.title}</h2>
           <p className="text-xs text-stone-400">
             Práctica guiada sin clave · voz del navegador · sin registro
+            {level && (
+              <span className="ml-2 rounded-full border border-amber-500/40 px-2 py-0.5 text-amber-300">
+                {level === 'B1' ? 'Camino del B1 · más español' : 'A2 · ritmo tranquilo'}
+              </span>
+            )}
           </p>
         </div>
         <button
@@ -159,7 +290,7 @@ export function GuidedTutorRoom({ scenario, onExit, onSaveVocabulary }: Props) {
         </button>
       </div>
 
-      {!started ? (
+      {phase === 'intro' ? (
         <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-6 space-y-4">
           <p className="text-stone-200">{GUIDED_INTRO_FR}</p>
           <p className="text-sm text-stone-400">
@@ -174,7 +305,107 @@ export function GuidedTutorRoom({ scenario, onExit, onSaveVocabulary }: Props) {
             Commencer · Empezar
           </button>
         </div>
-      ) : finished ? (
+      ) : phase === 'level' ? (
+        <>
+          <div>
+            <div className="flex justify-between text-xs text-stone-400">
+              <span>
+                Para elegir tu ritmo · pregunta {levelIndex + 1} de {GUIDED_LEVEL_QUESTIONS.length}
+              </span>
+              <span>Sin examen, sin nota</span>
+            </div>
+            <div className="mt-1 h-2 rounded-full bg-stone-800">
+              <div
+                className="h-2 rounded-full bg-sky-500 transition-all"
+                style={{ width: `${((levelIndex + 1) / GUIDED_LEVEL_QUESTIONS.length) * 100}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-5 space-y-3">
+            <button
+              onClick={() => speak(levelQuestion.tutorFr, 'fr-FR', 0.9)}
+              className="flex items-start gap-2 text-left text-stone-300 hover:text-white cursor-pointer"
+            >
+              <Volume2 className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
+              <span>{levelQuestion.tutorFr}</span>
+            </button>
+            <button
+              onClick={() => speak(levelQuestion.questionEs, 'es-ES', 0.9)}
+              className="flex items-start gap-2 text-left text-lg font-semibold text-white hover:text-amber-200 cursor-pointer"
+            >
+              <Volume2 className="mt-1 h-5 w-5 shrink-0 text-amber-400" />
+              <span>{levelQuestion.questionEs}</span>
+            </button>
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-stone-400">
+              Elige una respuesta, o di la tuya hablando o escribiendo
+            </p>
+            {levelQuestion.options.map((option) => (
+              <button
+                key={option}
+                onClick={() => {
+                  setAnswer(option);
+                  speak(option, 'es-ES', 0.9);
+                }}
+                className={`flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm cursor-pointer ${
+                  answer === option
+                    ? 'border-amber-500 bg-amber-500/10 text-amber-100'
+                    : 'border-stone-800 bg-stone-950 text-stone-100 hover:border-amber-500/50'
+                }`}
+              >
+                <Volume2 className="h-4 w-4 shrink-0 text-amber-400" />
+                {option}
+              </button>
+            ))}
+          </div>
+
+          {answerBox('Habla o escribe tu respuesta en español…')}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={nextLevelQuestion}
+              className="flex items-center gap-1 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 px-5 py-2.5 text-sm font-bold text-stone-950 cursor-pointer"
+            >
+              {levelIndex + 1 >= GUIDED_LEVEL_QUESTIONS.length
+                ? 'Ver mi ritmo'
+                : 'Siguiente pregunta'}
+              <ChevronRight className="h-4 w-4" />
+            </button>
+            <button
+              onClick={skipLevel}
+              className="text-xs text-stone-400 underline hover:text-stone-200 cursor-pointer"
+            >
+              Saltar y empezar con calma (A2)
+            </button>
+          </div>
+        </>
+      ) : phase === 'levelResult' && level ? (
+        <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-6 space-y-4">
+          <div className="flex items-center gap-2 text-amber-300">
+            <CheckCircle2 className="h-5 w-5" />
+            <span className="font-bold">
+              {GUIDED_LEVEL_RESULT[level].titleFr} · {GUIDED_LEVEL_RESULT[level].titleEs}
+            </span>
+          </div>
+          <button
+            onClick={() => speak(GUIDED_LEVEL_RESULT[level].detailFr, 'fr-FR', 0.9)}
+            className="flex items-start gap-2 text-left text-stone-200 hover:text-white cursor-pointer"
+          >
+            <Volume2 className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
+            <span>{GUIDED_LEVEL_RESULT[level].detailFr}</span>
+          </button>
+          <p className="text-sm text-stone-400">{GUIDED_LEVEL_RESULT[level].detailEs}</p>
+          <button
+            onClick={startInterview}
+            className="w-full rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 px-6 py-3.5 font-bold text-stone-950 hover:scale-[1.01] transition-transform cursor-pointer"
+          >
+            Commencer l'entretien · Empezar la entrevista
+          </button>
+        </div>
+      ) : phase === 'finished' ? (
         <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-6 space-y-4">
           <div className="flex items-center gap-2 text-amber-300">
             <CheckCircle2 className="h-5 w-5" />
@@ -185,7 +416,7 @@ export function GuidedTutorRoom({ scenario, onExit, onSaveVocabulary }: Props) {
             {GUIDED_KEY_PHRASES.map((phrase) => (
               <button
                 key={phrase}
-                onClick={() => speak(phrase, 'es-ES')}
+                onClick={() => speak(phrase, 'es-ES', speechRate)}
                 className="flex w-full items-center gap-2 rounded-lg border border-stone-800 bg-stone-950 px-3 py-2 text-left text-sm text-stone-100 hover:border-amber-500/50 cursor-pointer"
               >
                 <Volume2 className="h-4 w-4 shrink-0 text-amber-400" />
@@ -193,12 +424,20 @@ export function GuidedTutorRoom({ scenario, onExit, onSaveVocabulary }: Props) {
               </button>
             ))}
           </div>
-          <button
-            onClick={restart}
-            className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 px-6 py-3 font-bold text-stone-950 cursor-pointer"
-          >
-            <RotateCcw className="h-4 w-4" /> Recommencer · Repetir
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={restartInterview}
+              className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 px-6 py-3 font-bold text-stone-950 cursor-pointer"
+            >
+              <RotateCcw className="h-4 w-4" /> Recommencer · Repetir la entrevista
+            </button>
+            <button
+              onClick={restartAll}
+              className="rounded-xl border border-stone-700 px-5 py-3 text-sm font-semibold text-stone-200 hover:bg-stone-900 cursor-pointer"
+            >
+              Rehacer las 3 preguntas de ritmo
+            </button>
+          </div>
         </div>
       ) : (
         <>
@@ -207,7 +446,7 @@ export function GuidedTutorRoom({ scenario, onExit, onSaveVocabulary }: Props) {
               <span>
                 Pregunta {stepIndex + 1} de {GUIDED_STEPS.length}
               </span>
-              <span>A2 → B1</span>
+              <span>{level === 'B1' ? 'Camino del B1' : 'A2 → B1'}</span>
             </div>
             <div className="mt-1 h-2 rounded-full bg-stone-800">
               <div
@@ -218,15 +457,24 @@ export function GuidedTutorRoom({ scenario, onExit, onSaveVocabulary }: Props) {
           </div>
 
           <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-5 space-y-3">
+            {showFrHelp ? (
+              <button
+                onClick={() => speak(step.tutorFr, 'fr-FR', speechRate)}
+                className="flex items-start gap-2 text-left text-stone-300 hover:text-white cursor-pointer"
+              >
+                <Volume2 className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
+                <span>{step.tutorFr}</span>
+              </button>
+            ) : (
+              <button
+                onClick={() => setShowFrHelp(true)}
+                className="text-xs text-sky-300 underline hover:text-sky-100 cursor-pointer"
+              >
+                Aide en français · Ayuda en francés
+              </button>
+            )}
             <button
-              onClick={() => speak(step.tutorFr, 'fr-FR')}
-              className="flex items-start gap-2 text-left text-stone-300 hover:text-white cursor-pointer"
-            >
-              <Volume2 className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
-              <span>{step.tutorFr}</span>
-            </button>
-            <button
-              onClick={() => speak(step.questionEs, 'es-ES')}
+              onClick={() => speak(step.questionEs, 'es-ES', speechRate)}
               className="flex items-start gap-2 text-left text-lg font-semibold text-white hover:text-amber-200 cursor-pointer"
             >
               <Volume2 className="mt-1 h-5 w-5 shrink-0 text-amber-400" />
@@ -234,55 +482,36 @@ export function GuidedTutorRoom({ scenario, onExit, onSaveVocabulary }: Props) {
             </button>
           </div>
 
-          <div className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-stone-400">
-              Frases modelo · toca para escuchar y usar
-            </p>
-            {step.modelPhrases.map((phrase) => (
-              <button
-                key={phrase}
-                onClick={() => {
-                  setAnswer(phrase);
-                  speak(phrase, 'es-ES');
-                }}
-                className="flex w-full items-center gap-2 rounded-lg border border-stone-800 bg-stone-950 px-3 py-2 text-left text-sm text-stone-100 hover:border-amber-500/50 cursor-pointer"
-              >
-                <Volume2 className="h-4 w-4 shrink-0 text-amber-400" />
-                {phrase}
-              </button>
-            ))}
-          </div>
-
-          <div className="space-y-2">
-            <label htmlFor="guided-answer" className="text-xs font-semibold uppercase tracking-wide text-stone-400">
-              Tu respuesta en español
-            </label>
-            <div className="flex gap-2">
-              <textarea
-                id="guided-answer"
-                value={answer}
-                onChange={(event) => setAnswer(event.target.value)}
-                rows={2}
-                placeholder="Escribe o habla tu respuesta…"
-                className="flex-1 rounded-xl border border-stone-800 bg-stone-950 px-3 py-2 text-stone-100 placeholder:text-stone-500"
-              />
-              {recognitionSupported && (
+          {showModels ? (
+            <div className="space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-stone-400">
+                Frases modelo · toca para escuchar y usar
+              </p>
+              {step.modelPhrases.map((phrase) => (
                 <button
-                  onClick={listening ? stopListening : startListening}
-                  aria-label={listening ? 'Dejar de escuchar' : 'Responder hablando'}
-                  className={`flex w-14 shrink-0 items-center justify-center rounded-xl border cursor-pointer ${
-                    listening
-                      ? 'border-red-500 bg-red-500/20 text-red-300 animate-pulse'
-                      : 'border-stone-800 bg-stone-900 text-amber-300 hover:border-amber-500/50'
-                  }`}
+                  key={phrase}
+                  onClick={() => {
+                    setAnswer(phrase);
+                    speak(phrase, 'es-ES', speechRate);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg border border-stone-800 bg-stone-950 px-3 py-2 text-left text-sm text-stone-100 hover:border-amber-500/50 cursor-pointer"
                 >
-                  {listening ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+                  <Volume2 className="h-4 w-4 shrink-0 text-amber-400" />
+                  {phrase}
                 </button>
-              )}
+              ))}
             </div>
-            {listening && <p className="text-xs text-red-300">Escuchando… habla en español.</p>}
-            {feedback && <p className="text-sm text-amber-200">{feedback}</p>}
-          </div>
+          ) : (
+            <button
+              onClick={() => setShowModels(true)}
+              className="text-xs text-amber-300 underline hover:text-amber-100 cursor-pointer"
+            >
+              Ver frases modelo si las necesitas
+            </button>
+          )}
+
+          {answerBox('Escribe o habla tu respuesta…')}
+          {feedback && <p className="text-sm text-amber-200">{feedback}</p>}
 
           <div className="flex flex-wrap gap-2">
             <button
@@ -309,7 +538,7 @@ export function GuidedTutorRoom({ scenario, onExit, onSaveVocabulary }: Props) {
               {step.vocabulary.map((item) => (
                 <li key={item.term} className="flex items-center justify-between gap-2 text-sm">
                   <button
-                    onClick={() => speak(item.term, 'es-ES')}
+                    onClick={() => speak(item.term, 'es-ES', speechRate)}
                     className="flex items-center gap-2 text-left text-stone-100 hover:text-amber-200 cursor-pointer"
                   >
                     <Volume2 className="h-3.5 w-3.5 shrink-0 text-amber-400" />

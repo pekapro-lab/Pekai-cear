@@ -18,7 +18,117 @@ export interface GuidedStep {
 }
 
 export const GUIDED_INTRO_FR =
-  "Bonjour ! On va pratiquer ensemble un entretien d'embauche dans un restaurant, un bar ou un hôtel. Je commence en français, puis on passe petit à petit à l'espagnol. Écoute la question, répète la phrase modèle, puis réponds à voix haute. Sans inscription et sans données personnelles.";
+  "Bonjour ! On va pratiquer ensemble un entretien d'embauche dans un restaurant, un bar ou un hôtel. D'abord, trois petites questions pour choisir ton rythme : ce n'est pas un examen, il n'y a pas de note. Ensuite, je commence en français, puis on passe petit à petit à l'espagnol. Sans inscription et sans données personnelles.";
+
+// Estimación de nivel (brief Common Seeds): 3 preguntas cortas antes de la
+// entrevista para saber si el alumno está en A2 o camino de B1 y ajustar el
+// ritmo. Sin examen ni nota: solo elige cuánto francés de apoyo se muestra.
+export type GuidedLevel = 'A2' | 'B1';
+
+export interface GuidedLevelQuestion {
+  id: string;
+  /** Pregunta/instrucción en francés sencillo. */
+  tutorFr: string;
+  /** La misma pregunta en español claro, para responder en español. */
+  questionEs: string;
+  /** Respuestas botón: de la más sencilla a la más completa. */
+  options: string[];
+  /** Señales de respuesta completa (2 puntos): pasado, futuro, conectores. */
+  strongKeywords: string[];
+  /** Señales de respuesta básica (1 punto). */
+  basicKeywords: string[];
+}
+
+export const GUIDED_LEVEL_QUESTIONS: GuidedLevelQuestion[] = [
+  {
+    id: 'nivel_presentacion',
+    tutorFr: "Première question : présente-toi en espagnol et dis le travail que tu cherches.",
+    questionEs: '¿Cómo te presentas y qué trabajo buscas?',
+    options: [
+      'Todavía no sé decirlo.',
+      'Buenos días, me llamo…',
+      'Buenos días, me llamo… y busco trabajo en hostelería porque me gusta trabajar con clientes.',
+    ],
+    strongKeywords: ['busco trabajo', 'porque', 'hosteleria', 'clientes'],
+    basicKeywords: ['buenos dias', 'me llamo', 'hola', 'trabajo'],
+  },
+  {
+    id: 'nivel_experiencia',
+    tutorFr: 'Deuxième question : parle de ton expérience passée, en espagnol.',
+    questionEs: '¿Has trabajado antes en un restaurante, un bar o un hotel?',
+    options: [
+      'Todavía no sé decirlo.',
+      'No tengo mucha experiencia, pero aprendo rápido.',
+      'He trabajado en un restaurante durante un año y también he limpiado habitaciones.',
+    ],
+    strongKeywords: ['he trabajado', 'durante', 'tambien', 'trabaje', 'anos', 'meses'],
+    basicKeywords: ['experiencia', 'aprendo', 'trabajo', 'restaurante'],
+  },
+  {
+    id: 'nivel_disponibilidad',
+    tutorFr: 'Troisième question : quand peux-tu commencer, et quels jours peux-tu travailler ?',
+    questionEs: '¿Cuándo puedes empezar y qué días puedes trabajar?',
+    options: [
+      'Todavía no sé decirlo.',
+      'Puedo empezar mañana.',
+      'Puedo empezar esta semana y trabajar por las tardes y los fines de semana, en turnos de mañana o de tarde.',
+    ],
+    strongKeywords: ['esta semana', 'fines de semana', 'turnos', 'podria', 'de lunes'],
+    basicKeywords: ['puedo', 'manana', 'disponible', 'empezar'],
+  },
+];
+
+function normalizeAnswer(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+/**
+ * Estima A2 o camino de B1 a partir de las 3 respuestas (voz, texto o
+ * botones). Cada respuesta suma 0, 1 o 2 según las señales que contiene;
+ * con 4 o más de 6, el ritmo pasa a más español (B1).
+ */
+export function estimateGuidedLevel(answers: string[]): {
+  level: GuidedLevel;
+  score: number;
+  maxScore: number;
+} {
+  let score = 0;
+  GUIDED_LEVEL_QUESTIONS.forEach((question, index) => {
+    const answer = normalizeAnswer(answers[index] ?? '');
+    if (question.strongKeywords.some((keyword) => answer.includes(keyword))) {
+      score += 2;
+    } else if (question.basicKeywords.some((keyword) => answer.includes(keyword))) {
+      score += 1;
+    }
+  });
+  const maxScore = GUIDED_LEVEL_QUESTIONS.length * 2;
+  return { level: score >= 4 ? 'B1' : 'A2', score, maxScore };
+}
+
+export const GUIDED_LEVEL_RESULT: Record<
+  GuidedLevel,
+  { titleFr: string; titleEs: string; detailFr: string; detailEs: string }
+> = {
+  A2: {
+    titleFr: 'Ton rythme : A2, tranquillement',
+    titleEs: 'Tu ritmo: A2, con calma',
+    detailFr:
+      "On avance doucement : plus de français pour t'aider, des phrases courtes et les phrases modèles toujours visibles. C'est parfait pour commencer.",
+    detailEs:
+      'Avanzamos despacio: más francés de apoyo, frases cortas y las frases modelo siempre visibles.',
+  },
+  B1: {
+    titleFr: 'Ton rythme : en route vers le B1',
+    titleEs: 'Tu ritmo: camino del B1',
+    detailFr:
+      "Bravo, tu parles déjà bien ! On met plus d'espagnol, et le français reste là si tu en as besoin.",
+    detailEs:
+      '¡Muy bien, ya hablas bastante! Ponemos más español, y el francés queda de apoyo si lo necesitas.',
+  },
+};
 
 export const GUIDED_STEPS: GuidedStep[] = [
   {
