@@ -14,6 +14,7 @@ import {
 import { useLiveVoiceSession } from './hooks/useLiveVoiceSession';
 import { ScenarioSelector } from './components/ScenarioSelector';
 import { LiveConversationRoom } from './components/LiveConversationRoom';
+import { GuidedTutorRoom } from './components/GuidedTutorRoom';
 import { SessionSummaryModal } from './components/SessionSummaryModal';
 import { VocabularyModal } from './components/VocabularyModal';
 import { sessionSummary } from "./grok";
@@ -33,7 +34,7 @@ export default function App() {
     PRESET_SCENARIOS[0]
   );
 
-  const [mode, setMode] = useState<'select' | 'conversation'>('select');
+  const [mode, setMode] = useState<'select' | 'conversation' | 'guided'>('select');
 
   // Vocabulary Vault in localStorage
   const [savedVocabulary, setSavedVocabulary] = useState<SavedVocabularyItem[]>(() => {
@@ -82,6 +83,13 @@ export default function App() {
   }, [savedVocabulary]);
 
   const handleStartConversation = async () => {
+    // Modo sin clave por defecto para el reto CEAR: tutor guiado con la voz
+    // del navegador, sin XAI_API_KEY. El resto de escenarios sigue usando
+    // la sesión en vivo si hay clave configurada en el servidor.
+    if (selectedScenario.id === 'entrevista_hosteleria_cear') {
+      setMode('guided');
+      return;
+    }
     setMode('conversation');
     await startSession({
       language: selectedLanguage.name,
@@ -204,6 +212,12 @@ export default function App() {
                 <span>Sesión de voz en vivo</span>
               </span>
             )}
+            {mode === 'guided' && (
+              <span className="flex items-center gap-1.5 px-3 py-1 bg-amber-500/10 text-amber-300 border border-amber-500/20 rounded-full font-medium">
+                <span className="w-2 h-2 rounded-full bg-amber-400" />
+                <span>Práctica guiada sin clave</span>
+              </span>
+            )}
 
             <button
               onClick={() => setIsVocabModalOpen(true)}
@@ -238,6 +252,12 @@ export default function App() {
             onStartConversation={handleStartConversation}
             savedVocabCount={savedVocabulary.length}
             onOpenVocabVault={() => setIsVocabModalOpen(true)}
+          />
+        ) : mode === 'guided' ? (
+          <GuidedTutorRoom
+            scenario={selectedScenario}
+            onExit={() => setMode('select')}
+            onSaveVocabulary={handleSaveVocabulary}
           />
         ) : (
           <LiveConversationRoom

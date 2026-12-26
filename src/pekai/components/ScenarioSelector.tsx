@@ -398,7 +398,11 @@ export const ScenarioSelector: React.FC<ScenarioSelectorProps> = ({
           className="w-full md:w-auto px-8 py-3.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-stone-950 font-bold text-sm sm:text-base rounded-xl transition-all shadow-lg shadow-amber-900/30 hover:scale-[1.02] active:scale-[0.98] flex items-center justify-center gap-3 shrink-0 cursor-pointer"
         >
           <Headphones className="w-5 h-5" />
-          <span>Iniciar conversación de voz</span>
+          <span>
+            {selectedScenario.id === 'entrevista_hosteleria_cear'
+              ? 'Empezar práctica guiada (sin clave)'
+              : 'Iniciar conversación de voz'}
+          </span>
           <ChevronRight className="w-4 h-4" />
         </button>
       </div>
